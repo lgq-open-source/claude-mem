@@ -96,6 +96,8 @@ export function loadContextConfig(): ContextConfig {
     summaryMaxChars: parseCharCap(settings.CLAUDE_MEM_CONTEXT_SUMMARY_MAX_CHARS, 1200),
     includeConceptless: settings.CLAUDE_MEM_CONTEXT_INCLUDE_CONCEPTLESS !== 'false',
     injectDedupe: parseDedupeMode(settings.CLAUDE_MEM_CONTEXT_INJECT_DEDUPE),
+    injectionTaskCap: parseCharCap(settings.CLAUDE_MEM_CONTEXT_INJECT_TASK_CAP, 3),
+    injectionTaskCapMode: parseDedupeMode(settings.CLAUDE_MEM_CONTEXT_INJECT_TASK_CAP_MODE),
     showLastMessage: settings.CLAUDE_MEM_CONTEXT_SHOW_LAST_MESSAGE === 'true',
     mainAgentOnly: settings.CLAUDE_MEM_CONTEXT_MAIN_AGENT_ONLY !== 'false',
     reinforcementAlpha: parseReinforcementAlpha(settings.CLAUDE_MEM_REINFORCE_ALPHA),
