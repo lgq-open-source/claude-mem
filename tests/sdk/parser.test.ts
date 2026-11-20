@@ -391,6 +391,48 @@ Oops, let me restate the output cleanly.
   });
 });
 
+describe('parseAgentXml — observation type canonicalization', () => {
+  it('maps known descriptive aliases to the active mode type', () => {
+    const modeManager = ModeManager.getInstance() as unknown as { activeMode: unknown };
+    modeManager.activeMode = {
+      observation_types: [{ id: 'bugfix' }, { id: 'discovery' }, { id: 'change' }, { id: 'decision' }, { id: 'security_note' }, { id: 'security_alert' }],
+      observation_concepts: [],
+    };
+
+    const [artifact] = expectObservation('<observation><type>artifact</type><title>Artifact changed</title></observation>');
+    const [review] = expectObservation('<observation><type>code_review</type><title>Review result</title></observation>');
+    const [path] = expectObservation('<observation><type>code-path</type><title>Code path found</title></observation>');
+    const [blocker] = expectObservation('<observation><type>blocker</type><title>Blocking defect</title></observation>');
+
+    expect(artifact.type).toBe('change');
+    expect(review.type).toBe('decision');
+    expect(path.type).toBe('discovery');
+    expect(blocker.type).toBe('bugfix');
+  });
+
+  it('uses change for a missing type when the mode declares it', () => {
+    const modeManager = ModeManager.getInstance() as unknown as { activeMode: unknown };
+    modeManager.activeMode = {
+      observation_types: [{ id: 'bugfix' }, { id: 'change' }],
+      observation_concepts: [],
+    };
+
+    const [observation] = expectObservation('<observation><title>Untyped observation</title><narrative>No type was emitted.</narrative></observation>');
+    expect(observation.type).toBe('change');
+  });
+
+  it('falls back to the first declared type when change is unavailable', () => {
+    const modeManager = ModeManager.getInstance() as unknown as { activeMode: unknown };
+    modeManager.activeMode = {
+      observation_types: [{ id: 'bugfix' }, { id: 'discovery' }],
+      observation_concepts: [],
+    };
+
+    const [observation] = expectObservation('<observation><type>code_review</type><title>No matching target</title></observation>');
+    expect(observation.type).toBe('bugfix');
+  });
+});
+
 describe('parseAgentXml — fence tolerance (#2233 Part A)', () => {
   it('parses fenced XML with language tag (```xml ... ```)', () => {
     const xml = '```xml\n<observation>\n  <type>discovery</type>\n  <title>Fenced with lang</title>\n  <narrative>Wrapped in xml-tagged code fence.</narrative>\n</observation>\n```';
@@ -514,12 +556,11 @@ describe('parseAgentXml — concept normalization (#3379)', () => {
   });
 });
 
-// #3592: the active mode's `observation_types` enum is advisory — it is rendered
-// into the observer's prompt but never enforced at the parse site. These pin the
-// two branches as they behave today, so that whichever way the enum is eventually
-// enforced, the change is visible in the diff rather than silent.
+// The parser now canonicalizes the observer's descriptive labels into the
+// active mode's closed type set. These pin both the unknown-label fallback and
+// the absent-type fallback.
 describe('parseAgentXml — observation type against the mode enum', () => {
-  it('preserves a type that is outside the enum', () => {
+  it('canonicalizes a type outside the enum to the first declared type', () => {
     const xml = `<observation>
       <type>sample-gate</type>
       <title>Type the mode never declared</title>
@@ -528,7 +569,7 @@ describe('parseAgentXml — observation type against the mode enum', () => {
     const result = expectObservation(xml);
 
     expect(result).toHaveLength(1);
-    expect(result[0].type).toBe('sample-gate');
+    expect(result[0].type).toBe('bugfix');
   });
 
   it('falls back to the first declared type when <type> is absent', () => {

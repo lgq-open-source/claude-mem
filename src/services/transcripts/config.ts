@@ -122,6 +122,7 @@ const EVENT_ACTIONS: Record<EventAction, true> = {
   tool_result: true,
   observation: true,
   file_edit: true,
+  turn_end: true,
   session_end: true,
 };
 

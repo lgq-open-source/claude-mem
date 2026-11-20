@@ -79,10 +79,28 @@ const MAX_REMEMBERED_SUBAGENT_SESSIONS = 4096;
  */
 const MAX_PENDING_TOOLS_PER_FILE = 64;
 
+/**
+ * A turn/end is not a session boundary: DSH keeps appending to the same
+ * session file. Close the logical memory session only after this much idle
+ * time, or immediately on an explicit session/end-seed.
+ */
+const SESSION_IDLE_SUMMARY_MS = 30 * 60_000;
+const SESSION_ACTIVITY_ACTIONS = new Set([
+  'user_message',
+  'assistant_message',
+  'tool_use',
+  'tool_result',
+  'observation',
+  'file_edit',
+  'turn_end',
+]);
+
 export class TranscriptEventProcessor {
   constructor(private observationTransport: TranscriptObservationTransport = 'in-process') {}
 
   private sessions = new Map<string, SessionState>();
+  private idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private endingSessions = new Set<string>();
   /** Ownership is in-memory only; durable snapshots below contain each file's tools. */
   private fileContexts = new Set<TranscriptFileContext>();
   private fileSessionKeys = new WeakMap<TranscriptFileContext, Set<string>>();
@@ -293,6 +311,12 @@ export class TranscriptEventProcessor {
       return;
     }
 
+    if (event.action === 'session_end') {
+      this.clearIdleTimer(sessionKey);
+    } else if (SESSION_ACTIVITY_ACTIONS.has(event.action)) {
+      this.scheduleIdleSummary(sessionKey, session, watch);
+    }
+
     const fields = resolveFields(event.fields, entry, { watch, schema, session: session as unknown as Record<string, unknown> });
     // The line's own time, not the read's: a restart re-reads old lines now,
     // and only this tells them from new work in a session the user deleted.
@@ -334,6 +358,8 @@ export class TranscriptEventProcessor {
           break;
         case 'file_edit':
           await this.sendFileEdit(session, fields, eventOccurredAtEpochMs);
+          break;
+        case 'turn_end':
           break;
         case 'session_end':
           await this.handleSessionEnd(session, watch);
@@ -601,6 +627,11 @@ export class TranscriptEventProcessor {
   }
 
   private async handleSessionEnd(session: SessionState, watch: WatchTarget): Promise<void> {
+    const key = this.getSessionKey(watch, session.sessionId);
+    this.clearIdleTimer(key);
+    if (!this.sessions.has(key) || this.endingSessions.has(key)) return;
+    this.endingSessions.add(key);
+    try {
     // A suppressed top-level session reaches here only to be cleaned up; its
     // summary and context belong to the native hooks, not the transcript watch.
     if (!watch.subagentOnly || session.isSubagent) {
@@ -608,8 +639,32 @@ export class TranscriptEventProcessor {
       await this.updateContext(session, watch);
     }
     session.pendingTools?.clear();
-    const key = this.getSessionKey(watch, session.sessionId);
     this.sessions.delete(key);
+    } finally {
+      this.endingSessions.delete(key);
+    }
+  }
+
+  private clearIdleTimer(key: string): void {
+    const timer = this.idleTimers.get(key);
+    if (!timer) return;
+    clearTimeout(timer);
+    this.idleTimers.delete(key);
+  }
+
+  private scheduleIdleSummary(key: string, session: SessionState, watch: WatchTarget): void {
+    this.clearIdleTimer(key);
+    const timer = setTimeout(() => {
+      this.idleTimers.delete(key);
+      if (!this.sessions.has(key)) return;
+      void this.handleSessionEnd(session, watch).catch(error => {
+        logger.warn('TRANSCRIPT', 'Idle session summary failed', {
+          sessionId: session.sessionId,
+        }, error instanceof Error ? error : new Error(String(error)));
+      });
+    }, SESSION_IDLE_SUMMARY_MS);
+    timer.unref?.();
+    this.idleTimers.set(key, timer);
   }
 
   private async queueSummary(session: SessionState): Promise<void> {

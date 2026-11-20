@@ -1,7 +1,13 @@
 import { EventEmitter } from 'events';
 import type { PendingMessage, PendingMessageWithId } from '../worker-types.js';
 import { logger } from '../../utils/logger.js';
-import { LIVE_OBSERVER_MAX_AGE_MS, LIVE_OBSERVER_MAX_SESSION_MESSAGES, LIVE_OBSERVER_MAX_TOTAL_MESSAGES } from '../../shared/observer-work-policy.js';
+import {
+  LIVE_OBSERVER_MAX_AGE_MS,
+  LIVE_OBSERVER_MAX_SESSION_BYTES,
+  LIVE_OBSERVER_MAX_SESSION_MESSAGES,
+  LIVE_OBSERVER_MAX_TOTAL_BYTES,
+  LIVE_OBSERVER_MAX_TOTAL_MESSAGES,
+} from '../../shared/observer-work-policy.js';
 
 export const IDLE_TIMEOUT_MS = 3 * 60 * 1000;
 
@@ -27,6 +33,8 @@ interface BufferedMessage {
   parkedClientAttemptId?: string;
   enqueuedAt: number;
   bufferedAt: number;
+  /** Approximate JSON byte size, used to keep heavy tool payloads bounded. */
+  messageBytes: number;
 }
 
 export interface DrainOptions {
@@ -88,20 +96,85 @@ export class SessionMessageBuffer {
       }
     }
 
+    const messageBytes = this.messageByteSize(message);
     // Never build a catch-up obligation. Keep in-flight paid work intact;
-    // reject new work when this short-lived buffer is full.
-    if ((this.buffers.get(sessionDbId)?.length ?? 0) >= LIVE_OBSERVER_MAX_SESSION_MESSAGES
-      || this.totalBuffered() >= LIVE_OBSERVER_MAX_TOTAL_MESSAGES) {
-      logger.debug('QUEUE', 'Live observer buffer full; skipping event', { sessionId: sessionDbId });
+    // reject observation work when this short-lived buffer is full.
+    let overLimit = this.overLimits(sessionDbId, messageBytes);
+    if (overLimit && message.type === 'summarize') {
+      // A summary is the durable endpoint of the session. Make room by
+      // dropping the oldest unclaimed observation rather than losing it.
+      for (let i = 0; i < 8 && overLimit; i++) {
+        if (!this.evictOldestObservation(sessionDbId)) break;
+        overLimit = this.overLimits(sessionDbId, messageBytes);
+      }
+      if (overLimit) {
+        // A summary is small; allowing one over the observation cap is safer
+        // than silently losing the session's only summary.
+        logger.warn('QUEUE', 'Summarize exceeds live observer buffer; admitting it', {
+          sessionId: sessionDbId,
+          messageBytes,
+        });
+      }
+    } else if (overLimit) {
+      logger.debug('QUEUE', 'Live observer buffer full; skipping event', {
+        sessionId: sessionDbId,
+        messageBytes,
+      });
       return 0;
     }
     if (toolUseId) this.getSeen(sessionDbId).add(toolUseId);
 
     const id = this.nextId++;
-    this.getList(sessionDbId).push({ id, message, claimed: false, parked: false, enqueuedAt, bufferedAt: Date.now() });
+    this.getList(sessionDbId).push({ id, message, claimed: false, parked: false, enqueuedAt, bufferedAt: Date.now(), messageBytes });
     this.onMutate?.();
     this.signal(sessionDbId);
     return id;
+  }
+
+  private messageByteSize(message: PendingMessage): number {
+    try {
+      return JSON.stringify(message)?.length ?? 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  private overLimits(sessionDbId: number, extraBytes: number): boolean {
+    const list = this.buffers.get(sessionDbId) ?? [];
+    return list.length >= LIVE_OBSERVER_MAX_SESSION_MESSAGES
+      || this.totalBuffered() >= LIVE_OBSERVER_MAX_TOTAL_MESSAGES
+      || list.reduce((total, entry) => total + entry.messageBytes, 0) + extraBytes > LIVE_OBSERVER_MAX_SESSION_BYTES
+      || this.totalBufferedBytes() + extraBytes > LIVE_OBSERVER_MAX_TOTAL_BYTES;
+  }
+
+  private totalBufferedBytes(): number {
+    let total = 0;
+    for (const list of this.buffers.values()) {
+      for (const entry of list) total += entry.messageBytes;
+    }
+    return total;
+  }
+
+  /** Drop the oldest unclaimed observation, preferring the same session. */
+  private evictOldestObservation(sessionDbId: number): boolean {
+    const lists = [this.buffers.get(sessionDbId) ?? [], ...this.buffers.values()];
+    let victim: { list: BufferedMessage[]; index: number } | null = null;
+    for (const list of lists) {
+      for (let i = 0; i < list.length; i++) {
+        const entry = list[i];
+        if (entry.claimed || entry.parked || entry.message.type !== 'observation') continue;
+        if (!victim || entry.id < victim.list[victim.index].id) victim = { list, index: i };
+      }
+    }
+    if (!victim) return false;
+    const [removed] = victim.list.splice(victim.index, 1);
+    logger.warn('QUEUE', 'Live observer buffer full; evicted oldest observation for summarize', {
+      sessionId: sessionDbId,
+      evictedId: removed.id,
+      toolUseId: removed.message.toolUseId,
+    });
+    this.onMutate?.();
+    return true;
   }
 
   /** Remove a stored message by id. Returns 1 if found, 0 otherwise. */

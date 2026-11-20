@@ -226,4 +226,27 @@ describe('SessionMessageBuffer (in-RAM observation buffer)', () => {
       { message_type: 'summarize', tool_name: null },
     ]);
   });
+
+  test('reserves a slot for summarize when the observation buffer is full', () => {
+    const buffer = new SessionMessageBuffer();
+    for (let i = 0; i < 256; i++) {
+      expect(buffer.enqueue(1, obs('Read', `tool-${i}`))).toBeGreaterThan(0);
+    }
+
+    const summaryId = buffer.enqueue(1, { type: 'summarize', last_assistant_message: 'done' });
+
+    expect(summaryId).toBeGreaterThan(0);
+    expect(buffer.peekTypes(1).some(entry => entry.message_type === 'summarize')).toBe(true);
+    expect(buffer.getPendingCount(1)).toBeLessThanOrEqual(256);
+  });
+
+  test('rejects an observation over the per-session byte cap', () => {
+    const buffer = new SessionMessageBuffer();
+    const large = 'x'.repeat(17 * 1024 * 1024);
+    const tooLarge = 'y'.repeat(16 * 1024 * 1024);
+
+    expect(buffer.enqueue(1, { type: 'observation', tool_name: 'Read', tool_input: { raw: large }, tool_response: {} })).toBeGreaterThan(0);
+    expect(buffer.enqueue(1, { type: 'observation', tool_name: 'Read', tool_input: { raw: tooLarge }, tool_response: {} })).toBe(0);
+    expect(buffer.getPendingCount(1)).toBe(1);
+  });
 });
