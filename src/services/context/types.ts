@@ -42,6 +42,11 @@ export interface ContextInput {
 
 export interface ContextConfig {
   totalObservationCount: number;
+  /**
+   * Newest-first character budget for observation rows in SessionStart
+   * (CLAUDE_MEM_CONTEXT_OBSERVATION_CHAR_BUDGET). 0 = no budget.
+   */
+  observationCharBudget?: number;
   fullObservationCount: number;
   sessionCount: number;
 

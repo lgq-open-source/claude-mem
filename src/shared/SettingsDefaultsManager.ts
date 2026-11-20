@@ -243,6 +243,7 @@ export interface SettingsDefaults {
   CLAUDE_MEM_MEMORY_WATCH_ROOTS: string;
   CLAUDE_MEM_MODEL: string;
   CLAUDE_MEM_CONTEXT_OBSERVATIONS: string;
+  CLAUDE_MEM_CONTEXT_OBSERVATION_CHAR_BUDGET: string;
   CLAUDE_MEM_SESSION_START_INCLUDE_ALL_SOURCES: string;
   CLAUDE_MEM_CONTEXT_PROJECTS: string;
   CLAUDE_MEM_WORKER_PORT: string;
@@ -545,6 +546,7 @@ export class SettingsDefaultsManager {
     // note-taker moves to each new (cheaper) release on its own. See CLAUDE.md, Model policy.
     CLAUDE_MEM_MODEL: 'haiku',
     CLAUDE_MEM_CONTEXT_OBSERVATIONS: '50',
+    CLAUDE_MEM_CONTEXT_OBSERVATION_CHAR_BUDGET: '4000',  // Newest-first character budget for the observation timeline; 0 = no budget
     CLAUDE_MEM_SESSION_START_INCLUDE_ALL_SOURCES: 'false',
     CLAUDE_MEM_CONTEXT_PROJECTS: 'current', // 'current' = this checkout only; 'all' = SessionStart context spans every project
     CLAUDE_MEM_WORKER_PORT: String(getDefaultWorkerPort()),
