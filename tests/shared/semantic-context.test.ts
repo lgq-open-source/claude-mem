@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'bun:test';
-import { renderSemanticContext } from '../../src/shared/semantic-context.js';
+import { describe, it, expect } from 'bun:test';
+import { isSemanticQueryLongEnough, renderSemanticContext } from '../../src/shared/semantic-context.js';
 
 describe('renderSemanticContext', () => {
   it('renders a header, then title, date and narrative per item', () => {
@@ -18,5 +18,20 @@ describe('renderSemanticContext', () => {
 
   it('is empty for no items', () => {
     expect(renderSemanticContext([])).toBe('');
+  });
+});
+
+describe('isSemanticQueryLongEnough', () => {
+  it.each([
+    ['OpenViking 记忆质量 评测 标准', true],
+    ['记忆质量 评测 标准 与 修正 方案 说明', true],
+    ['Hermes 网关 故障 排查 记录 与 结论', true],
+    ['doc-size gate 文档大小门禁', true],
+    ['OpenViking 记忆质量', false],
+    ['Hermes 网关', false],
+    ['doc-size gate', false],
+    ['', false],
+  ])('%s -> %s', (query, expected) => {
+    expect(isSemanticQueryLongEnough(query)).toBe(expected);
   });
 });

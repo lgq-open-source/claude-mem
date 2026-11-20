@@ -28,7 +28,7 @@ import { isValidAdvertisedHost } from '../../middleware/request-auth-helpers.js'
 import { logger } from '../../../utils/logger.js';
 import {
   SEMANTIC_CONTEXT_MAX_LIMIT,
-  SEMANTIC_CONTEXT_MIN_QUERY_CHARS,
+  isSemanticQueryLongEnough,
   renderSemanticContext,
 } from '../../../shared/semantic-context.js';
 import { requirePostgresServerAuth } from '../../middleware/postgres-auth.js';
@@ -1230,7 +1230,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     // Per-prompt injection: observations near a user prompt in meaning,
     // rendered as the worker's /api/context/semantic renders them, so the
     // session-init hook can treat either runtime's answer alike. Prompts under
-    // SEMANTIC_CONTEXT_MIN_QUERY_CHARS, and databases without vectors, get an
+    // the semantic minimum length, and databases without vectors, get an
     // empty answer, and limit is clamped as the worker clamps it: a
     // keyword match on a whole prompt is not what this injection is for.
     app.post('/v1/context/semantic', readAuth, this.handleCreate(
@@ -1247,7 +1247,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
         if (!this.ensureProjectAllowed(req, res, body.projectId)) return;
         const platformSource = normalizePlatformSourceOrNull(body.platformSource);
         const limit = Math.min(body.limit ?? 5, SEMANTIC_CONTEXT_MAX_LIMIT);
-        const queryEmbedding = body.query.length >= SEMANTIC_CONTEXT_MIN_QUERY_CHARS
+        const queryEmbedding = isSemanticQueryLongEnough(body.query)
           ? await embedSearchQuery(this.options.pool, body.query)
           : null;
         if (!queryEmbedding) {

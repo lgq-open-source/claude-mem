@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { shouldShowSummary } from '../../../src/services/context/sections/SummaryRenderer.js';
+import { shouldShowSummary, renderSummaryFields } from '../../../src/services/context/sections/SummaryRenderer.js';
 import type { ContextConfig, Observation, SessionSummary } from '../../../src/services/context/types.js';
 
 describe('shouldShowSummary', () => {
@@ -21,5 +21,41 @@ describe('shouldShowSummary', () => {
     } as SessionSummary;
     const observation = observationEpoch === undefined ? undefined : { created_at_epoch: observationEpoch } as Observation;
     expect(shouldShowSummary({ showLastSummary } as ContextConfig, summary, observation)).toBe(expected);
+  });
+});
+
+describe('renderSummaryFields', () => {
+  const summary = {
+    investigated: 'I'.repeat(800),
+    learned: 'L'.repeat(800),
+    completed: 'C'.repeat(800),
+    next_steps: 'N'.repeat(800),
+    notes: 'O'.repeat(800),
+  } as SessionSummary;
+
+  it('keeps every field when no cap is set', () => {
+    const text = renderSummaryFields(summary, false).join('\n');
+    expect(text).toContain('**Completed**');
+    expect(text).toContain('**Notes**');
+    expect(text.length).toBeGreaterThan(4000);
+  });
+
+  it('fits the agent block to the cap and marks the cut', () => {
+    const text = renderSummaryFields(summary, false, 1200).join('\n');
+    expect(text.length).toBeLessThanOrEqual(1220);
+    expect(text).toContain('…[truncated]');
+  });
+
+  it('protects completed and next steps before lower-priority fields', () => {
+    const text = renderSummaryFields(summary, false, 1200).join('\n');
+    expect(text).toContain('**Completed**: CCC');
+    expect(text).toContain('**Next Steps**');
+    expect(text).not.toContain('**Notes**');
+  });
+
+  it('leaves the human preview uncapped', () => {
+    const text = renderSummaryFields(summary, true, 1200).join('\n');
+    expect(text).toContain('Notes:');
+    expect(text.length).toBeGreaterThan(4000);
   });
 });
