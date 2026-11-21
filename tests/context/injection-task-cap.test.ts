@@ -40,11 +40,31 @@ describe('extractTaskTags', () => {
 describe('isCapExempt', () => {
   it('exempts decision rows', () => {
     expect(isCapExempt({ ...observation(1, '普通标题'), type: 'decision' })).toBe(true);
+    expect(isCapExempt({ ...observation(2, '普通标题'), type: 'Decision' })).toBe(true);
+    expect(isCapExempt({ ...observation(3, '普通标题'), type: 'DECISION' })).toBe(true);
+  });
+
+  it('exempts security types', () => {
+    expect(isCapExempt({ ...observation(1, '普通标题'), type: 'security_alert' })).toBe(true);
+    expect(isCapExempt({ ...observation(2, '普通标题'), type: 'security_note' })).toBe(true);
   });
 
   it('exempts safety rows by text', () => {
     expect(isCapExempt(observation(2, 'safe_exec 权限限制'))).toBe(true);
     expect(isCapExempt(observation(3, '凭据轮换结论'))).toBe(true);
+    expect(isCapExempt({ ...observation(4, '普通标题'), facts: '轮换了 API 密钥' })).toBe(true);
+    expect(isCapExempt({ ...observation(5, '普通标题'), narrative: '安全审计通过' })).toBe(true);
+    expect(isCapExempt({ ...observation(6, '普通标题'), concepts: '权限校验' })).toBe(true);
+  });
+
+  it('does not exempt ordinary prose that contains 安全', () => {
+    expect(isCapExempt(observation(7, '线程安全的写法'))).toBe(false);
+    expect(isCapExempt(observation(8, '类型安全'))).toBe(false);
+    expect(isCapExempt(observation(9, 'secretary 会议记录'))).toBe(false);
+  });
+
+  it('handles a null title on an exempt row', () => {
+    expect(isCapExempt({ ...observation(10, ''), title: null, type: 'decision' })).toBe(true);
   });
 
   it('does not exempt ordinary rows', () => {
@@ -77,6 +97,14 @@ describe('applyInjectionTaskCap', () => {
 
   it('does nothing when off', () => {
     expect(applyInjectionTaskCap(rows, 3, 'off')).toHaveLength(5);
+  });
+
+  it('does nothing when cap is zero', () => {
+    expect(applyInjectionTaskCap(rows, 0, 'on')).toHaveLength(5);
+  });
+
+  it('returns the same array in shadow mode', () => {
+    expect(applyInjectionTaskCap(rows, 3, 'shadow')).toBe(rows);
   });
 
   it('never drops decision rows', () => {
@@ -114,5 +142,17 @@ describe('applyInjectionTaskCap', () => {
       observation(index + 1, title)
     );
     expect(applyInjectionTaskCap(named, 3, 'on')).toHaveLength(4);
+  });
+
+  it('drops a row when any one of its tags is over the cap', () => {
+    const multi = [
+      observation(1, 'F-151-B A406 1'),
+      observation(2, 'F-151-B A406 2'),
+      observation(3, 'F-151-B A406 3'),
+      observation(4, 'F-151-B A406 4'),
+      observation(5, 'F-151-B'),
+      observation(6, 'A406'),
+    ];
+    expect(applyInjectionTaskCap(multi, 3, 'on').map((row) => row.id)).toEqual([1, 2, 3]);
   });
 });
