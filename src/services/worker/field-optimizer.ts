@@ -30,7 +30,11 @@ import {
   OBS_PROMPT_FIELD_HEAD_RATIO,
   OBS_PROMPT_FIELD_MAX_CHARS,
   OBS_PROMPT_FIELD_TAIL_RATIO,
+  OBS_PROMPT_PRE_TRUNCATE_TOOL_HEAD_CHARS,
+  OBS_PROMPT_PRE_TRUNCATE_TOOL_TAIL_CHARS,
+  OBS_PROMPT_PRE_TRUNCATE_TOOLS,
   stripImagePayloadsFromField,
+  truncateObservationHeadTail,
 } from '../../sdk/prompts.js';
 import { retainTextHeadTail } from '../../shared/text-truncation.js';
 import { CHARS_PER_TOKEN_ESTIMATE } from '../context/types.js';
@@ -363,6 +367,18 @@ export async function optimizeObservationFields(
     toolOutput: stripImagePayloadsFromField(fields.toolOutput),
   };
 
+  // Read/web-fetch outputs are routinely 20k–55k chars while their signal is
+  // at the head and tail. The condense pass on those costs an observer-model
+  // call that reasoning-only providers often return empty or cut at the
+  // output-token limit, after which the caller truncates anyway. Bound them
+  // deterministically first and skip the call.
+  if (OBS_PROMPT_PRE_TRUNCATE_TOOLS.has(String(context.toolName || '').toLowerCase())) {
+    return {
+      toolInput: preTruncateToolField(stripped.toolInput),
+      toolOutput: preTruncateToolField(stripped.toolOutput),
+    };
+  }
+
   const [toolInput, toolOutput] = await Promise.all([
     optimizeField(stripped.toolInput, compress, { ...context, field: 'parameters' }, maxChars, timeoutMs,
       contextWindowTokens, maxOutputTokens),
@@ -370,4 +386,20 @@ export async function optimizeObservationFields(
       compress, { ...context, field: 'outcome' }, maxChars, timeoutMs, contextWindowTokens, maxOutputTokens),
   ]);
   return { toolInput, toolOutput };
+}
+
+/**
+ * Keep 4k head + 2k tail of an oversized field for the pre-truncate tools.
+ * Returns the value untouched when it already fits, so small payloads keep
+ * their structured shape rather than becoming a JSON string.
+ */
+export function preTruncateToolField(value: unknown): unknown {
+  const raw = JSON.stringify(value, null, 2) ?? '';
+  const budget = OBS_PROMPT_PRE_TRUNCATE_TOOL_HEAD_CHARS + OBS_PROMPT_PRE_TRUNCATE_TOOL_TAIL_CHARS;
+  if (raw.length <= budget) return value;
+  return truncateObservationHeadTail(
+    raw,
+    OBS_PROMPT_PRE_TRUNCATE_TOOL_HEAD_CHARS,
+    OBS_PROMPT_PRE_TRUNCATE_TOOL_TAIL_CHARS,
+  );
 }
