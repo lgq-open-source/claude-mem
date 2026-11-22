@@ -347,6 +347,84 @@ describe('an over-budget condense reply is clamped once, and marked as clamped (
   });
 });
 
+describe('read/web_fetch fields are bounded before the condense pass', () => {
+  const head = 'H'.repeat(20_000);
+  const tail = 'T'.repeat(5_000);
+  const bigBody = head + tail;
+
+  it('keeps 4k head + 2k tail for a read output and never calls the compressor', async () => {
+    let calls = 0;
+    const compress: FieldCompressor = async () => { calls++; return ok('should not be used'); };
+
+    const out = await optimizeObservationFields(
+      { toolInput: { file_path: 'D:/big.txt' }, toolOutput: bigBody },
+      compress,
+      { sessionDbId: 1, toolName: 'read' },
+      16_000,
+    );
+
+    expect(calls).toBe(0);
+    expect(typeof out.toolOutput).toBe('string');
+    const text = out.toolOutput as string;
+    // The field is JSON-encoded first, so the kept head opens with the quote
+    // and the kept tail closes with the quote.
+    expect(text.slice(0, 4_000)).toBe('"' + 'H'.repeat(3_999));
+    expect(text.slice(-2_000)).toBe('T'.repeat(1_999) + '"');
+    expect(text).toContain('<elided');
+    expect(text).toContain('original_size_chars="25002"');
+    expect(text.length).toBeLessThanOrEqual(6_200);
+  });
+
+  it('matches the WebFetch spelling used by other hosts', async () => {
+    let calls = 0;
+    const compress: FieldCompressor = async () => { calls++; return ok('should not be used'); };
+
+    const out = await optimizeObservationFields(
+      { toolInput: { url: 'https://example.com' }, toolOutput: bigBody },
+      compress,
+      { sessionDbId: 1, toolName: 'WebFetch' },
+      16_000,
+    );
+
+    expect(calls).toBe(0);
+    expect(String(out.toolOutput)).toContain('<elided');
+  });
+
+  it('leaves an already-small read field untouched, keeping its structured shape', async () => {
+    let calls = 0;
+    const compress: FieldCompressor = async () => { calls++; return ok('should not be used'); };
+    const toolOutput = { body: 'small output' };
+
+    const out = await optimizeObservationFields(
+      { toolInput: { file_path: 'D:/small.txt' }, toolOutput },
+      compress,
+      { sessionDbId: 1, toolName: 'Read' },
+      16_000,
+    );
+
+    expect(calls).toBe(0);
+    expect(out.toolOutput).toBe(toolOutput);
+  });
+
+  it('still condenses other large tools, so grep/pwsh keep their existing path', async () => {
+    let calls = 0;
+    const compress: FieldCompressor = async () => {
+      calls++;
+      return ok('condensed grep output');
+    };
+
+    const out = await optimizeObservationFields(
+      { toolInput: { pattern: 'x' }, toolOutput: bigBody },
+      compress,
+      { sessionDbId: 1, toolName: 'grep' },
+      16_000,
+    );
+
+    expect(calls).toBe(1);
+    expect(String(out.toolOutput)).toContain('condensed grep output');
+  });
+});
+
 // The session abort must cancel both live compression requests at once, so
 // the pair stays concurrent; neither compression may cancel the other's SDK
 // child (the standalone spawn factory does not replace its siblings), which
