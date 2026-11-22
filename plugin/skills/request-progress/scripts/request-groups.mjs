@@ -1168,6 +1168,10 @@ var init_SettingsDefaultsManager = __esm({
         // Keep observations with no concepts in SessionStart injection, mapped by type
         CLAUDE_MEM_CONTEXT_INJECT_DEDUPE: "shadow",
         // 'off' | 'shadow' (log clusters only) | 'on' (drop same-cluster duplicates)
+        CLAUDE_MEM_CONTEXT_INJECT_TASK_CAP: "3",
+        // Max rows per task tag in one SessionStart injection; 0 = no cap
+        CLAUDE_MEM_CONTEXT_INJECT_TASK_CAP_MODE: "shadow",
+        // 'off' | 'shadow' (log only) | 'on' (drop over-cap rows)
         CLAUDE_MEM_CONTEXT_SHOW_LAST_MESSAGE: "false",
         CLAUDE_MEM_CONTEXT_MAIN_AGENT_ONLY: "true",
         CLAUDE_MEM_REINFORCE_ALPHA: "0",

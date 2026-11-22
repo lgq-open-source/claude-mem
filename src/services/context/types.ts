@@ -75,6 +75,16 @@ export interface ContextConfig {
    * 'shadow' logs what would be folded but keeps every row.
    */
   injectDedupe?: 'off' | 'shadow' | 'on';
+  /**
+   * Maximum rows per extracted task tag in one SessionStart injection
+   * (CLAUDE_MEM_CONTEXT_INJECT_TASK_CAP). 0 = no cap.
+   */
+  injectionTaskCap?: number;
+  /**
+   * Task cap mode (CLAUDE_MEM_CONTEXT_INJECT_TASK_CAP_MODE):
+   * 'off' | 'shadow' (count only) | 'on' (drop over-cap rows).
+   */
+  injectionTaskCapMode?: 'off' | 'shadow' | 'on';
   showLastMessage: boolean;
   mainAgentOnly: boolean;
   /**

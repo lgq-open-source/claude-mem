@@ -45,6 +45,7 @@ import {
 } from './ObservationCompiler.js';
 import { renderHeader } from './sections/HeaderRenderer.js';
 import { applyInjectionDedupe } from './InjectionDeduper.js';
+import { applyInjectionTaskCap } from './InjectionTaskCap.js';
 import {
   renderAgentTimeline,
   buildHumanTimelineEntries,
@@ -154,6 +155,11 @@ function selectContextParts(
   const displaySummaries = summaries.slice(0, config.sessionCount);
   const summariesForTimeline = prepareSummariesForTimeline(displaySummaries, summaries);
   let visibleObservations = applyInjectionDedupe(observations, config.injectDedupe ?? 'shadow');
+  visibleObservations = applyInjectionTaskCap(
+    visibleObservations,
+    config.injectionTaskCap ?? 3,
+    config.injectionTaskCapMode ?? 'shadow'
+  );
   const charBudget = config.observationCharBudget ?? 0;
   if (charBudget > 0) {
     // Keep the newest rows that fit the timeline budget. The rows arrive newest
