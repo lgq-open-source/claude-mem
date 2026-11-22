@@ -40,6 +40,7 @@ export type EventAction =
   | 'tool_result'
   | 'observation'
   | 'file_edit'
+  | 'turn_end'
   | 'session_end';
 
 export interface SchemaEvent {
