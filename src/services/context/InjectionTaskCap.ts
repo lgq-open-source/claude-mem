@@ -25,11 +25,15 @@ export function extractTaskTags(title: string): string[] {
 // Conclusion and safety rows are what "do not miss project history" depends on.
 // They always stay and do not consume a task's quota, so a decision recorded
 // early in a long task cannot be evicted by later process rows.
+const CAP_EXEMPT_TYPES = new Set(['decision', 'security_alert', 'security_note']);
+
+// Keep this narrow: "线程安全"/"类型安全" are ordinary prose, not safety
+// findings, and unanchored English stems match secretary/credentialed.
 const SAFETY_PATTERN =
-  /\bSAFE_EXEC\b|\bsafe_exec\b|安全|权限|approval|denied|blocked|credential|secret|密钥|凭据/i;
+  /\bsafe_exec\b|安全(?:审计|检查|护栏|策略|风险|线|闸门|插件)|权限|密钥|凭据|\b(?:approval|denied|blocked|credential|credentials|secret|secrets)\b/i;
 
 export function isCapExempt(observation: Observation): boolean {
-  if ((observation.type ?? '').toLowerCase() === 'decision') return true;
+  if (CAP_EXEMPT_TYPES.has((observation.type ?? '').toLowerCase())) return true;
   const text = [
     observation.title,
     observation.subtitle,
@@ -59,16 +63,27 @@ export function applyInjectionTaskCap(
   if (mode === 'off' || cap <= 0 || observations.length < 2) return observations;
 
   const counts = new Map<string, number>();
+  const counterfactualCounts = new Map<string, number>();
   const kept: Observation[] = [];
   const dropped: Observation[] = [];
   let exempt = 0;
+  let exemptWouldDrop = 0;
   for (const observation of observations) {
-    if (isCapExempt(observation)) {
-      exempt += 1;
+    const exemptRow = isCapExempt(observation);
+    const tags = extractTaskTags(observation.title ?? '');
+    if (exemptRow) exempt += 1;
+
+    // Counterfactual: what the cap would do to this row if it were not exempt.
+    // Only kept rows consume quota, mirroring the real loop below.
+    const overCounterfactual = tags.find((tag) => (counterfactualCounts.get(tag) ?? 0) >= cap);
+    if (overCounterfactual === undefined) {
+      for (const tag of tags) counterfactualCounts.set(tag, (counterfactualCounts.get(tag) ?? 0) + 1);
+    }
+    if (exemptRow) {
+      if (overCounterfactual !== undefined) exemptWouldDrop += 1;
       kept.push(observation);
       continue;
     }
-    const tags = extractTaskTags(observation.title ?? '');
     const overCap = tags.find((tag) => (counts.get(tag) ?? 0) >= cap);
     if (overCap !== undefined) {
       dropped.push(observation);
@@ -84,6 +99,7 @@ export function applyInjectionTaskCap(
       kept: kept.length,
       dropped: dropped.length,
       exempt,
+      exemptWouldDrop,
       droppedIds: dropped.slice(0, 10).map((observation) => observation.id),
       cap,
       tags: [...counts.keys()].slice(0, 10),
