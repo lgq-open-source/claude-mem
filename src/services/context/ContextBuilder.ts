@@ -153,7 +153,21 @@ function selectContextParts(
 ): ContextParts {
   const displaySummaries = summaries.slice(0, config.sessionCount);
   const summariesForTimeline = prepareSummariesForTimeline(displaySummaries, summaries);
-  const visibleObservations = applyInjectionDedupe(observations, config.injectDedupe ?? 'shadow');
+  let visibleObservations = applyInjectionDedupe(observations, config.injectDedupe ?? 'shadow');
+  const charBudget = config.observationCharBudget ?? 0;
+  if (charBudget > 0) {
+    // Keep the newest rows that fit the timeline budget. The rows arrive newest
+    // first, so this trims the oldest end in one pass; at least one row stays.
+    const withinBudget: Observation[] = [];
+    let used = 0;
+    for (const observation of visibleObservations) {
+      const cost = (observation.title?.length ?? 0) + 40;
+      if (withinBudget.length > 0 && used + cost > charBudget) break;
+      withinBudget.push(observation);
+      used += cost;
+    }
+    visibleObservations = withinBudget;
+  }
   return {
     economics: calculateTokenEconomics(visibleObservations),
     timeline: buildTimeline(visibleObservations, summariesForTimeline),

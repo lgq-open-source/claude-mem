@@ -84,6 +84,7 @@ export function loadContextConfig(): ContextConfig {
     parseContextCount(key, settings[key], defaults[key]);
   return {
     totalObservationCount: count('CLAUDE_MEM_CONTEXT_OBSERVATIONS'),
+    observationCharBudget: parseCharCap(settings.CLAUDE_MEM_CONTEXT_OBSERVATION_CHAR_BUDGET, 4000),
     fullObservationCount: count('CLAUDE_MEM_CONTEXT_FULL_COUNT'),
     sessionCount: count('CLAUDE_MEM_CONTEXT_SESSION_COUNT'),
     showReadTokens: settings.CLAUDE_MEM_CONTEXT_SHOW_READ_TOKENS === 'true',
