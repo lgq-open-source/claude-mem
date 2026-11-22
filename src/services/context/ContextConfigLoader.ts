@@ -30,6 +30,17 @@ function parseCsvSetting(raw: string | undefined): string[] | null {
   return values.length > 0 ? values : null;
 }
 
+/** 0 disables the cap; anything non-numeric falls back to the shipped value. */
+function parseCharCap(raw: string | undefined, fallback: number): number {
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
+}
+
+function parseDedupeMode(raw: string | undefined): 'off' | 'shadow' | 'on' {
+  const value = (raw ?? '').trim().toLowerCase();
+  return value === 'off' || value === 'on' ? value : 'shadow';
+}
+
 // Settings keep the ids of whatever mode was active when they were written, so
 // after a CLAUDE_MEM_MODE switch they can name ids the active mode never emits
 // and filter every observation out. Keep only the active mode's ids; if none
@@ -81,6 +92,9 @@ export function loadContextConfig(): ContextConfig {
     observationConcepts,
     fullObservationField: settings.CLAUDE_MEM_CONTEXT_FULL_FIELD as 'narrative' | 'facts',
     showLastSummary: settings.CLAUDE_MEM_CONTEXT_SHOW_LAST_SUMMARY === 'true',
+    summaryMaxChars: parseCharCap(settings.CLAUDE_MEM_CONTEXT_SUMMARY_MAX_CHARS, 1200),
+    includeConceptless: settings.CLAUDE_MEM_CONTEXT_INCLUDE_CONCEPTLESS !== 'false',
+    injectDedupe: parseDedupeMode(settings.CLAUDE_MEM_CONTEXT_INJECT_DEDUPE),
     showLastMessage: settings.CLAUDE_MEM_CONTEXT_SHOW_LAST_MESSAGE === 'true',
     mainAgentOnly: settings.CLAUDE_MEM_CONTEXT_MAIN_AGENT_ONLY !== 'false',
     reinforcementAlpha: parseReinforcementAlpha(settings.CLAUDE_MEM_REINFORCE_ALPHA),

@@ -27,6 +27,7 @@ export type Component =
   | 'CLOUD_SYNC'
   | 'CONFIG'
   | 'CONSOLE'
+  | 'CONTEXT'
   | 'CONTEXT_CACHE'
   | 'CURSOR'
   | 'DB'

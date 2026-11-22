@@ -15,7 +15,7 @@ import { logger } from '../../../../utils/logger.js';
 import { groupByDate } from '../../../../shared/timeline-formatting.js';
 import {
   SEMANTIC_CONTEXT_MAX_LIMIT,
-  SEMANTIC_CONTEXT_MIN_QUERY_CHARS,
+  isSemanticQueryLongEnough,
   renderSemanticContext,
 } from '../../../../shared/semantic-context.js';
 import { countObservationsByProjects } from '../../../context/ObservationCompiler.js';
@@ -658,7 +658,7 @@ export class SearchRoutes extends BaseRouteHandler {
     const limit = Math.min(Math.max(parseInt(String(req.body?.limit || req.query.limit || '5'), 10) || 5, 1), SEMANTIC_CONTEXT_MAX_LIMIT);
     const platformSource = this.getOptionalPlatformSourceFromRequest(req);
 
-    if (!query || query.length < SEMANTIC_CONTEXT_MIN_QUERY_CHARS) {
+    if (!query || !isSemanticQueryLongEnough(query)) {
       res.json({ context: '', count: 0 });
       return;
     }

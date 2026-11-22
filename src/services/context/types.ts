@@ -53,6 +53,23 @@ export interface ContextConfig {
 
   fullObservationField: 'narrative' | 'facts';
   showLastSummary: boolean;
+  /**
+   * Character cap for the last summary's rendered fields
+   * (CLAUDE_MEM_CONTEXT_SUMMARY_MAX_CHARS). 0 = no cap.
+   */
+  summaryMaxChars?: number;
+  /**
+   * Keep observations whose `concepts` is empty or unparseable
+   * (CLAUDE_MEM_CONTEXT_INCLUDE_CONCEPTLESS). They are admitted by type so a
+   * missing concept tag cannot silently remove a row from SessionStart.
+   */
+  includeConceptless?: boolean;
+  /**
+   * Duplicate handling for SessionStart injection
+   * (CLAUDE_MEM_CONTEXT_INJECT_DEDUPE): 'off' | 'shadow' | 'on'.
+   * 'shadow' logs what would be folded but keeps every row.
+   */
+  injectDedupe?: 'off' | 'shadow' | 'on';
   showLastMessage: boolean;
   mainAgentOnly: boolean;
   /**

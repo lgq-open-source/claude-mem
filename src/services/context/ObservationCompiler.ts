@@ -153,20 +153,40 @@ export function queryObservationsNewest(
 
   // json_each throws on a non-JSON concepts value, which would fail the whole
   // query and drop all context. Such a row cannot match a concept, so skip it.
+  // Rows with no concepts are admitted by type when
+  // CLAUDE_MEM_CONTEXT_INCLUDE_CONCEPTLESS is on (the default): the concept
+  // filter used to remove them from SessionStart while /api/search still found
+  // them, so the two entry points disagreed about what the project remembers.
+  const includeConceptless = config.includeConceptless !== false;
+  const conceptlessClause = includeConceptless
+    ? `
+        OR (
+          (
+            o.concepts IS NULL
+            OR (json_valid(o.concepts) AND json_array_length(o.concepts) = 0)
+          )
+          AND type IN (${typePlaceholders})
+        )`
+    : '';
+
   const filterSql = `(? IS NULL OR s.platform_source = ?)
       ${agentFilter}
       AND (${manualClause} (
-        type IN (${typePlaceholders})
-        AND EXISTS (
-          SELECT 1 FROM json_each(CASE WHEN json_valid(o.concepts) THEN o.concepts ELSE '[]' END)
-          WHERE value IN (${conceptPlaceholders})
+        (
+          type IN (${typePlaceholders})
+          AND EXISTS (
+            SELECT 1 FROM json_each(CASE WHEN json_valid(o.concepts) THEN o.concepts ELSE '[]' END)
+            WHERE value IN (${conceptPlaceholders})
+          )
         )
+        ${conceptlessClause}
       ))`;
   const filterParams = [
     options.platformSource ?? null,
     options.platformSource ?? null,
     ...typeArray,
     ...conceptArray,
+    ...(includeConceptless ? typeArray : []),
   ];
 
   if (projects.length === 0) {

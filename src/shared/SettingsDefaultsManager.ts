@@ -323,6 +323,9 @@ export interface SettingsDefaults {
   CLAUDE_MEM_CONTEXT_FULL_FIELD: string;
   CLAUDE_MEM_CONTEXT_SESSION_COUNT: string;
   CLAUDE_MEM_CONTEXT_SHOW_LAST_SUMMARY: string;
+  CLAUDE_MEM_CONTEXT_SUMMARY_MAX_CHARS: string;
+  CLAUDE_MEM_CONTEXT_INCLUDE_CONCEPTLESS: string;
+  CLAUDE_MEM_CONTEXT_INJECT_DEDUPE: string;
   CLAUDE_MEM_CONTEXT_SHOW_LAST_MESSAGE: string;
   CLAUDE_MEM_CONTEXT_MAIN_AGENT_ONLY: string;
   CLAUDE_MEM_REINFORCE_ALPHA: string;
@@ -649,6 +652,9 @@ export class SettingsDefaultsManager {
     CLAUDE_MEM_CONTEXT_FULL_FIELD: 'narrative',
     CLAUDE_MEM_CONTEXT_SESSION_COUNT: '10',
     CLAUDE_MEM_CONTEXT_SHOW_LAST_SUMMARY: 'true',
+    CLAUDE_MEM_CONTEXT_SUMMARY_MAX_CHARS: '1200',  // Per-injection cap on the last summary's rendered fields; 0 = no cap
+    CLAUDE_MEM_CONTEXT_INCLUDE_CONCEPTLESS: 'true',  // Keep observations with no concepts in SessionStart injection, mapped by type
+    CLAUDE_MEM_CONTEXT_INJECT_DEDUPE: 'shadow',  // 'off' | 'shadow' (log clusters only) | 'on' (drop same-cluster duplicates)
     CLAUDE_MEM_CONTEXT_SHOW_LAST_MESSAGE: 'false',
     CLAUDE_MEM_CONTEXT_MAIN_AGENT_ONLY: 'true',
     CLAUDE_MEM_REINFORCE_ALPHA: '0',  // ACT-R reinforcement weight for SessionStart ranking. 0 = off (the N most recent observations, unchanged); >0 lets re-confirmed older observations climb into the window

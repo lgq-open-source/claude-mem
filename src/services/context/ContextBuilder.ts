@@ -44,6 +44,7 @@ import {
   getFullObservationIds,
 } from './ObservationCompiler.js';
 import { renderHeader } from './sections/HeaderRenderer.js';
+import { applyInjectionDedupe } from './InjectionDeduper.js';
 import {
   renderAgentTimeline,
   buildHumanTimelineEntries,
@@ -152,12 +153,13 @@ function selectContextParts(
 ): ContextParts {
   const displaySummaries = summaries.slice(0, config.sessionCount);
   const summariesForTimeline = prepareSummariesForTimeline(displaySummaries, summaries);
+  const visibleObservations = applyInjectionDedupe(observations, config.injectDedupe ?? 'shadow');
   return {
-    economics: calculateTokenEconomics(observations),
-    timeline: buildTimeline(observations, summariesForTimeline),
-    fullObservationIds: getFullObservationIds(observations, config.fullObservationCount),
-    lastSummary: shouldShowSummary(config, summaries[0], observations[0]) ? summaries[0] : null,
-    priorMessages: getPriorSessionMessages(observations, config, sessionId, cwd),
+    economics: calculateTokenEconomics(visibleObservations),
+    timeline: buildTimeline(visibleObservations, summariesForTimeline),
+    fullObservationIds: getFullObservationIds(visibleObservations, config.fullObservationCount),
+    lastSummary: shouldShowSummary(config, summaries[0], visibleObservations[0]) ? summaries[0] : null,
+    priorMessages: getPriorSessionMessages(visibleObservations, config, sessionId, cwd),
   };
 }
 
@@ -183,7 +185,9 @@ function buildAgentContextOutput(
   }
   output.push(...renderPreviouslySection(parts.priorMessages, false));
   output.push(...renderAgentTimeline(parts.timeline, parts.fullObservationIds, config));
-  if (parts.lastSummary) output.push(...renderSummaryFields(parts.lastSummary, false));
+  if (parts.lastSummary) {
+    output.push(...renderSummaryFields(parts.lastSummary, false, config.summaryMaxChars));
+  }
   return output.join('\n').trimEnd();
 }
 
