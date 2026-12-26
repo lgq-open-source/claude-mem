@@ -1194,6 +1194,8 @@ var init_SettingsDefaultsManager = __esm({
         // note-taker moves to each new (cheaper) release on its own. See CLAUDE.md, Model policy.
         CLAUDE_MEM_MODEL: "haiku",
         CLAUDE_MEM_CONTEXT_OBSERVATIONS: "50",
+        CLAUDE_MEM_CONTEXT_OBSERVATION_CHAR_BUDGET: "4000",
+        // Newest-first character budget for the observation timeline; 0 = no budget
         CLAUDE_MEM_SESSION_START_INCLUDE_ALL_SOURCES: "false",
         CLAUDE_MEM_CONTEXT_PROJECTS: "current",
         // 'current' = this checkout only; 'all' = SessionStart context spans every project
@@ -1381,6 +1383,10 @@ var init_SettingsDefaultsManager = __esm({
         CLAUDE_MEM_CONTEXT_FULL_FIELD: "narrative",
         CLAUDE_MEM_CONTEXT_SESSION_COUNT: "10",
         CLAUDE_MEM_CONTEXT_SHOW_LAST_SUMMARY: "true",
+        CLAUDE_MEM_CONTEXT_SUMMARY_MAX_CHARS: "1200",
+        // Per-injection cap on the last summary's rendered fields; 0 = no cap
+        CLAUDE_MEM_CONTEXT_INCLUDE_CONCEPTLESS: "true",
+        // Keep observations with no concepts in SessionStart injection, mapped by type
         CLAUDE_MEM_CONTEXT_SHOW_LAST_MESSAGE: "false",
         CLAUDE_MEM_CONTEXT_MAIN_AGENT_ONLY: "true",
         CLAUDE_MEM_BRANCH_SCOPED_MEMORY: "true",

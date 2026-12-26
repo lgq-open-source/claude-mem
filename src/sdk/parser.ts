@@ -49,6 +49,38 @@ const OBSERVATION_TITLE_MAX_GRAPHEMES = 120;
 const OBSERVATION_TITLE_TRUNCATE_AT = 117;
 const observationGraphemeSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
+/**
+ * Local patch (2026-11-25, retained on v17.20.8): the observer regularly emits
+ * descriptive labels that are not part of the active mode's closed type set.
+ * Canonicalize the common aliases instead of storing an invalid value or
+ * silently turning every one into the first type.
+ */
+const OBSERVATION_TYPE_ALIASES: Record<string, string> = {
+  artifact: 'change', artifact_creation: 'change', 'code-change': 'change', code_change: 'change',
+  'state-change': 'change', state_change: 'change', 'repo-state': 'change', 'project-state': 'change',
+  'session-state': 'change', 'baseline-state': 'change', '变更': 'change',
+  'code_review': 'decision', 'code-review': 'decision', review: 'decision', 'verdict-report': 'decision',
+  'verifier-report': 'decision', 'decision-record': 'decision', decision_status: 'decision',
+  'decision-pending': 'decision', 'design-review': 'decision', design_decision: 'decision', preference: 'decision',
+  'code-path': 'discovery', code_path: 'discovery', finding: 'discovery', verification: 'discovery',
+  'verification-result': 'discovery', verification_complete: 'discovery', 'test-result': 'discovery',
+  'test_result': 'discovery', bug: 'bugfix', 'bug-repeated': 'bugfix', bug_repeated: 'bugfix',
+  'test-failure': 'bugfix', 'root-cause-found': 'bugfix', root_cause_found: 'bugfix',
+  'debugging-finding': 'bugfix', blocker: 'bugfix', 'process-risk': 'security_note', 'security-blocker': 'security_alert',
+};
+
+function canonicalObservationType(raw: string | null, validTypes: string[]): {
+  type: string; changed: boolean; reason: 'valid' | 'alias' | 'missing' | 'unknown';
+} {
+  const fallback = validTypes.includes('change') ? 'change' : (validTypes[0] ?? 'discovery');
+  if (!raw || raw.trim() === '') return { type: fallback, changed: true, reason: 'missing' };
+  const value = raw.trim();
+  if (validTypes.includes(value)) return { type: value, changed: false, reason: 'valid' };
+  const alias = OBSERVATION_TYPE_ALIASES[value] ?? OBSERVATION_TYPE_ALIASES[value.toLowerCase()];
+  if (alias && validTypes.includes(alias)) return { type: alias, changed: true, reason: 'alias' };
+  return { type: fallback, changed: true, reason: 'unknown' };
+}
+
 export type ParseResult =
   | {
       valid: true;
@@ -291,27 +323,26 @@ function parseObservationBlocks(
     const validTypes = options.observationTypes
       ? [...options.observationTypes]
       : activeMode!.observation_types.map(t => t.id);
-    const fallbackType = validTypes[0];
-    let finalType = fallbackType;
+    const canonical = canonicalObservationType(type, validTypes);
+    let finalType = canonical.type;
     // #3606: a type that is one of the mode's concept keywords (`gotcha`,
     // `pattern`) is a concept in the wrong field. Context injection only loads
     // declared types, so file it as `discovery` and keep the keyword as a
     // concept. Modes without a `discovery` type keep the emitted type as before.
     let conceptFromType: string | null = null;
-    if (type) {
-      finalType = type;
-      if (!validTypes.includes(type)) {
-        const conceptIds = activeMode?.observation_concepts?.map(c => c.id) ?? [];
-        if (conceptIds.includes(type) && validTypes.includes('discovery')) {
-          finalType = 'discovery';
-          conceptFromType = type;
-          logger.warn('PARSER', `Observation type "${type}" is a concept keyword; filed as "discovery" with concept "${type}"`, { correlationId });
-        } else {
-          logger.error('PARSER', `Invalid observation type: ${type}, preserving emitted type`, { correlationId });
-        }
+    if (type && !validTypes.includes(type)) {
+      const conceptIds = activeMode?.observation_concepts?.map(c => c.id) ?? [];
+      if (conceptIds.includes(type) && validTypes.includes('discovery')) {
+        finalType = 'discovery';
+        conceptFromType = type;
+        logger.warn('PARSER', `Observation type "${type}" is a concept keyword; filed as "discovery" with concept "${type}"`, { correlationId });
+      } else if (canonical.reason === 'alias') {
+        logger.warn('PARSER', `Canonicalized observation type: ${type} -> ${finalType}`, { correlationId, rawType: type, canonicalType: finalType, reason: canonical.reason });
+      } else {
+        logger.warn('PARSER', `Invalid observation type: ${type}, canonicalized to "${finalType}"`, { correlationId, rawType: type, canonicalType: finalType, reason: canonical.reason });
       }
-    } else {
-      logger.error('PARSER', `Observation missing type field, defaulting to the first declared type: "${fallbackType}"`, { correlationId });
+    } else if (!type) {
+      logger.warn('PARSER', `Observation missing type field, canonicalized to "${finalType}"`, { correlationId, canonicalType: finalType, reason: canonical.reason });
     }
 
     // #3379: concepts are matched exactly by the injection SQL, so a prefixed

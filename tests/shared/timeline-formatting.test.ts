@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'bun:test';
+import { describe, it, expect, afterEach, beforeEach } from 'bun:test';
 import path from 'node:path';
 
 import {
@@ -303,6 +303,12 @@ describe('locale formatter fallbacks', () => {
     date: typeof Date.prototype.toLocaleDateString;
     time: typeof Date.prototype.toLocaleTimeString;
   } | null = null;
+  let previousDisplayTz: string | undefined;
+
+  beforeEach(() => {
+    previousDisplayTz = process.env.CLAUDE_MEM_DISPLAY_TZ;
+    process.env.CLAUDE_MEM_DISPLAY_TZ = 'UTC';
+  });
 
   function breakFormatters() {
     original = {
@@ -323,6 +329,8 @@ describe('locale formatter fallbacks', () => {
       Date.prototype.toLocaleTimeString = original.time;
       original = null;
     }
+    if (previousDisplayTz === undefined) delete process.env.CLAUDE_MEM_DISPLAY_TZ;
+    else process.env.CLAUDE_MEM_DISPLAY_TZ = previousDisplayTz;
   });
 
   it('formatDate falls back to an ISO date', () => {

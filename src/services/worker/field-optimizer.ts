@@ -30,7 +30,12 @@ import {
   OBS_PROMPT_FIELD_HEAD_RATIO,
   OBS_PROMPT_FIELD_MAX_CHARS,
   OBS_PROMPT_FIELD_TAIL_RATIO,
+  OBS_PROMPT_PRE_TRUNCATE_TOOL_HEAD_CHARS,
+  OBS_PROMPT_PRE_TRUNCATE_TOOL_MAX_CHARS,
+  OBS_PROMPT_PRE_TRUNCATE_TOOL_TAIL_CHARS,
+  OBS_PROMPT_PRE_TRUNCATE_TOOLS,
   stripImagePayloadsFromField,
+  truncateObservationHeadTail,
 } from '../../sdk/prompts.js';
 import { retainTextHeadTail } from '../../shared/text-truncation.js';
 import { CHARS_PER_TOKEN_ESTIMATE } from '../context/types.js';
@@ -417,16 +422,54 @@ export async function optimizeObservationFields(
     toolOutput: stripImagePayloadsFromField(fields.toolOutput),
   };
 
+  // Local patch (2026-12-26): shell / read / web / image payloads are
+  // routinely 20k-55k chars with the useful signal at the head and tail. Once
+  // such a field is both over the field cap and over the 6k pre-truncate
+  // budget, bound it deterministically instead of paying for a condense call
+  // that fails ~40% of the time on reasoning-only providers. Smaller fields
+  // (and tools outside the set) keep the existing condense path.
+  const pre = (value: unknown): { handled: boolean; value: unknown } => {
+    if (!OBS_PROMPT_PRE_TRUNCATE_TOOLS.has(String(context.toolName || '').toLowerCase())) {
+      return { handled: false, value };
+    }
+    const raw = JSON.stringify(value, null, 2) ?? '';
+    if (raw.length <= Math.max(maxChars, OBS_PROMPT_PRE_TRUNCATE_TOOL_MAX_CHARS)) {
+      return { handled: false, value };
+    }
+    return { handled: true, value: preTruncateToolField(value) };
+  };
+  const preInput = pre(stripped.toolInput);
+  const preOutput = pre(stripped.toolOutput);
+
   // Concurrent, deliberately: the session abort must cancel both live
   // compression requests at once, and each compression rides its own
   // standalone SDK child that does not replace its sibling (see
   // ClaudeProvider's spawn factory wiring).
   const [toolInput, toolOutput] = await Promise.all([
-    optimizeField(stripped.toolInput, compress, { ...context, field: 'parameters' }, maxChars, timeoutMs,
-      contextWindowTokens, maxOutputTokens, condenseEnabled),
-    optimizeField(context.toolName === 'Edit' ? compactEditOutput(stripped, maxChars) : stripped.toolOutput,
-      compress, { ...context, field: 'outcome' }, maxChars, timeoutMs, contextWindowTokens, maxOutputTokens,
-      condenseEnabled),
+    preInput.handled
+      ? preInput.value
+      : optimizeField(stripped.toolInput, compress, { ...context, field: 'parameters' }, maxChars, timeoutMs,
+        contextWindowTokens, maxOutputTokens, condenseEnabled),
+    preOutput.handled
+      ? preOutput.value
+      : optimizeField(context.toolName === 'Edit' ? compactEditOutput(stripped, maxChars) : stripped.toolOutput,
+        compress, { ...context, field: 'outcome' }, maxChars, timeoutMs, contextWindowTokens, maxOutputTokens,
+        condenseEnabled),
   ]);
   return { toolInput, toolOutput };
+}
+
+/**
+ * Keep 4k head + 2k tail of an oversized field for pre-truncate tools.
+ * Returns the value untouched when it already fits, so small payloads keep
+ * their structured shape rather than becoming a JSON string.
+ */
+export function preTruncateToolField(value: unknown): unknown {
+  const raw = JSON.stringify(value, null, 2) ?? '';
+  if (raw.length <= OBS_PROMPT_PRE_TRUNCATE_TOOL_MAX_CHARS) return value;
+  return truncateObservationHeadTail(
+    raw,
+    OBS_PROMPT_PRE_TRUNCATE_TOOL_HEAD_CHARS,
+    OBS_PROMPT_PRE_TRUNCATE_TOOL_TAIL_CHARS,
+  );
 }

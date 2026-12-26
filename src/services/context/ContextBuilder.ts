@@ -163,8 +163,23 @@ function selectContextParts(
 ): ContextParts {
   const displaySummaries = summaries.slice(0, config.sessionCount);
   const summariesForTimeline = prepareSummariesForTimeline(displaySummaries, summaries);
+  // Local patch (2026-11-25, retained on v17.20.8): bound the observation
+  // timeline by CLAUDE_MEM_CONTEXT_OBSERVATION_CHAR_BUDGET (newest first).
+  let visibleObservations = observations;
+  const charBudget = config.observationCharBudget ?? 0;
+  if (charBudget > 0) {
+    const withinBudget: Observation[] = [];
+    let used = 0;
+    for (const observation of visibleObservations) {
+      const cost = (observation.title?.length ?? 0) + 40;
+      if (withinBudget.length > 0 && used + cost > charBudget) break;
+      withinBudget.push(observation);
+      used += cost;
+    }
+    visibleObservations = withinBudget;
+  }
   const latestSummary = summaries[0];
-  const lastSummary = shouldShowSummary(config, latestSummary, observations[0]) ? latestSummary : null;
+  const lastSummary = shouldShowSummary(config, latestSummary, visibleObservations[0]) ? latestSummary : null;
   // Keep the newest saved Codex summary attached to its timeline row when a
   // newer observation would otherwise leave only the summary title.
   const expandedSummaryId = retainSummaryDetail && !lastSummary
@@ -172,12 +187,12 @@ function selectContextParts(
     ? latestSummary.id
     : undefined;
   return {
-    economics: calculateTokenEconomics(observations),
-    timeline: buildTimeline(observations, summariesForTimeline),
-    fullObservationIds: getFullObservationIds(observations, config.fullObservationCount),
+    economics: calculateTokenEconomics(visibleObservations),
+    timeline: buildTimeline(visibleObservations, summariesForTimeline),
+    fullObservationIds: getFullObservationIds(visibleObservations, config.fullObservationCount),
     lastSummary,
     expandedSummaryId,
-    priorMessages: getPriorSessionMessages(observations, config, sessionId, cwd),
+    priorMessages: getPriorSessionMessages(visibleObservations, config, sessionId, cwd),
   };
 }
 
@@ -205,7 +220,7 @@ function buildAgentContextOutput(
   }
   output.push(...renderPreviouslySection(parts.priorMessages, false));
   output.push(...renderAgentTimeline(parts.timeline, parts.fullObservationIds, config, parts.expandedSummaryId));
-  if (parts.lastSummary) output.push(...renderSummaryFields(parts.lastSummary, false));
+  if (parts.lastSummary) output.push(...renderSummaryFields(parts.lastSummary, false, config.summaryMaxChars));
   return output.join('\n').trimEnd();
 }
 
@@ -233,7 +248,7 @@ function buildHumanContextOutput(
   output.push(...renderHumanTimelineEntries(entries));
   const timelineEnd = output.join('\n').length;
 
-  if (parts.lastSummary) output.push(...renderSummaryFields(parts.lastSummary, true));
+  if (parts.lastSummary) output.push(...renderSummaryFields(parts.lastSummary, true, config.summaryMaxChars));
 
   return { text: output.join('\n').trimEnd(), previousStart, timelineStart, timelineEnd, entries };
 }

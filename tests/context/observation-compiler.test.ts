@@ -247,12 +247,14 @@ describe('timeline of every summary a project has', () => {
     expect(timeline.map(item => `${item.type}:${item.data.id}`)).toEqual(['summary:1', 'summary:2', 'summary:3']);
   });
 
-  it('places an observation of the oldest session before the summary that follows it', () => {
+  it('places an observation before the summaries that follow it', () => {
     const timeline = buildTimeline(
       [createTestObservation({ id: 7, created_at_epoch: 1500 })],
       prepareSummariesForTimeline(summaries.slice(0, 2), summaries),
     );
-    expect(timeline.map(item => `${item.type}:${item.data.id}`)).toEqual(['summary:2', 'observation:7', 'summary:3']);
+    // Local patch: summary 2 keeps its own time (2000), so the 1500 observation
+    // sorts before it instead of borrowing summary 3's time.
+    expect(timeline.map(item => `${item.type}:${item.data.id}`)).toEqual(['observation:7', 'summary:2', 'summary:3']);
   });
 
   it('keeps an observation at the shared display time ahead of both summaries', () => {

@@ -27,6 +27,12 @@ function parseContextCount(key: string, raw: unknown, fallback: string): number 
   return Number(fallback);
 }
 
+/** Local patch (2026-11-25, retained on v17.20.8): 0 disables the cap; anything non-numeric falls back to the shipped value. */
+function parseCharCap(raw: string | undefined, fallback: number): number {
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
+}
+
 function parseCsvSetting(raw: string | undefined): string[] | null {
   const values = (raw ?? '').split(',').map(v => v.trim()).filter(v => v !== '');
   return values.length > 0 ? values : null;
@@ -128,6 +134,7 @@ export function loadContextConfig(projectMode?: ModeConfig, alsoRecordedBy: Mode
     parseContextCount(key, settings[key], defaults[key]);
   return {
     totalObservationCount: count('CLAUDE_MEM_CONTEXT_OBSERVATIONS'),
+    observationCharBudget: parseCharCap(settings.CLAUDE_MEM_CONTEXT_OBSERVATION_CHAR_BUDGET, 4000),
     fullObservationCount: count('CLAUDE_MEM_CONTEXT_FULL_COUNT'),
     sessionCount: count('CLAUDE_MEM_CONTEXT_SESSION_COUNT'),
     showReadTokens: settings.CLAUDE_MEM_CONTEXT_SHOW_READ_TOKENS === 'true',
@@ -136,6 +143,8 @@ export function loadContextConfig(projectMode?: ModeConfig, alsoRecordedBy: Mode
     observationConcepts,
     fullObservationField: settings.CLAUDE_MEM_CONTEXT_FULL_FIELD as 'narrative' | 'facts',
     showLastSummary: settings.CLAUDE_MEM_CONTEXT_SHOW_LAST_SUMMARY === 'true',
+    summaryMaxChars: parseCharCap(settings.CLAUDE_MEM_CONTEXT_SUMMARY_MAX_CHARS, 1200),
+    includeConceptless: settings.CLAUDE_MEM_CONTEXT_INCLUDE_CONCEPTLESS !== 'false',
     showLastMessage: settings.CLAUDE_MEM_CONTEXT_SHOW_LAST_MESSAGE === 'true',
     mainAgentOnly: settings.CLAUDE_MEM_CONTEXT_MAIN_AGENT_ONLY !== 'false',
     reinforcementAlpha: parseReinforcementAlpha(settings.CLAUDE_MEM_REINFORCE_ALPHA),

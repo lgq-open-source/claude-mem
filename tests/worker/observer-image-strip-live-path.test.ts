@@ -122,7 +122,9 @@ describe('observer image stripping on the real ingest path (#3606)', () => {
   test('oversized text still goes to the compressor — the condense pass is untouched', async () => {
     // Over the field cap, under the fallback window's condense ceiling.
     const wall = 'error: cannot open file\n'.repeat(8_000);
-    const queued = await ingest('Bash', { command: 'make' }, { stdout: wall });
+    // Local patch: Bash is pre-truncated before condense; use a tool outside
+    // that set so this guard still pins the condense pass.
+    const queued = await ingest('Write', { file_path: '/tmp/make.log' }, { content: wall });
     const { compressed } = await observe(queued);
 
     expect(compressed.length).toBe(1);

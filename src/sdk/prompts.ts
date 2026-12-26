@@ -228,6 +228,25 @@ export const OBS_PROMPT_FIELD_MAX_CHARS = 16_000;
 export const OBS_PROMPT_FIELD_HEAD_RATIO = 0.6;
 export const OBS_PROMPT_FIELD_TAIL_RATIO = 0.3;
 
+// Local patch (2026-12-26): large shell / file / image tool outputs whose
+// signal sits at the head and the tail. The condense pass for these is slow,
+// expensive, and failed ~40% of the time on reasoning-only providers (cut at
+// the output-token limit, then fell back to truncation). Bound them upfront
+// with a marked 4k head + 2k tail instead of paying for a condense call.
+export const OBS_PROMPT_PRE_TRUNCATE_TOOL_HEAD_CHARS = 4_000;
+export const OBS_PROMPT_PRE_TRUNCATE_TOOL_TAIL_CHARS = 2_000;
+export const OBS_PROMPT_PRE_TRUNCATE_TOOL_MAX_CHARS =
+  OBS_PROMPT_PRE_TRUNCATE_TOOL_HEAD_CHARS + OBS_PROMPT_PRE_TRUNCATE_TOOL_TAIL_CHARS;
+export const OBS_PROMPT_PRE_TRUNCATE_TOOLS: ReadonlySet<string> = new Set([
+  'bash',
+  'pwsh',
+  'powershell',
+  'read',
+  'web_fetch',
+  'webfetch',
+  'view_image',
+]);
+
 // Image content blocks carry base64 payloads that are worthless to a text
 // observer and ruinously expensive to carry. Two things compound (#3730):
 // truncateObservationField keeps the head and tail of an oversized field, so
@@ -426,13 +445,23 @@ function truncateObservationField(value: unknown, maxChars: number = OBS_PROMPT_
   return truncatePromptText(JSON.stringify(value, null, 2) ?? '', maxChars);
 }
 
+/** Keep `headChars` + `tailChars` of an oversized text and mark the elision. */
+export function truncateObservationHeadTail(
+  raw: string,
+  headChars: number,
+  tailChars: number,
+): string {
+  if (raw.length <= headChars + tailChars) return raw;
+  const { head, tail } = retainTextHeadTail(raw, headChars, tailChars);
+  const elidedChars = Math.max(0, raw.length - head.length - tail.length);
+  return `${head}\n... <elided chars="${elidedChars}" original_size_chars="${raw.length}" reason="oversize" /> ...\n${tail}`;
+}
+
 export function truncatePromptText(raw: string, maxChars: number = OBS_PROMPT_FIELD_MAX_CHARS): string {
   if (raw.length <= maxChars) return raw;
   const headChars = Math.max(0, Math.floor(maxChars * OBS_PROMPT_FIELD_HEAD_RATIO));
   const tailChars = Math.max(0, Math.floor(maxChars * OBS_PROMPT_FIELD_TAIL_RATIO));
-  const { head, tail } = retainTextHeadTail(raw, headChars, tailChars);
-  const elidedChars = Math.max(0, raw.length - head.length - tail.length);
-  return `${head}\n... <elided chars="${elidedChars}" original_size_chars="${raw.length}" reason="oversize" /> ...\n${tail}`;
+  return truncateObservationHeadTail(raw, headChars, tailChars);
 }
 
 /**

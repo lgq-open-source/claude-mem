@@ -42,7 +42,7 @@ function renderDayTimelineAgent(
       const summary = item.data as SummaryTimelineItem;
       const formattedTime = formatDateTime(summary.displayTime);
       output.push(...Agent.renderAgentSummaryItem(summary, formattedTime, config));
-      if (summary.id === expandedSummaryId) output.push(...renderSummaryFields(summary, false));
+      if (summary.id === expandedSummaryId) output.push(...renderSummaryFields(summary, false, config.summaryMaxChars));
     } else {
       const obs = item.data as Observation;
       const time = formatTime(obs.created_at);
@@ -111,7 +111,7 @@ export function buildHumanTimelineEntries(
         lastTime = '';
         const summary = item.data as SummaryTimelineItem;
         const lines = Human.renderHumanSummaryItem(summary, formatDateTime(summary.displayTime), config);
-        if (summary.id === expandedSummaryId) lines.push(...renderSummaryFields(summary, true));
+        if (summary.id === expandedSummaryId) lines.push(...renderSummaryFields(summary, true, config.summaryMaxChars));
         entries.push({ day, file: null, summary: true, lines });
         continue;
       }

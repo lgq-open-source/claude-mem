@@ -60,6 +60,8 @@ export interface ContextInput {
 
 export interface ContextConfig {
   totalObservationCount: number;
+  /** Newest-first character budget for observation rows (0 = no budget). */
+  observationCharBudget?: number;
   fullObservationCount: number;
   sessionCount: number;
 
@@ -71,6 +73,10 @@ export interface ContextConfig {
 
   fullObservationField: 'narrative' | 'facts';
   showLastSummary: boolean;
+  /** Character cap for the last summary's rendered fields (0 = no cap). */
+  summaryMaxChars?: number;
+  /** Keep observations with empty or unparseable concepts (admitted by type). */
+  includeConceptless?: boolean;
   showLastMessage: boolean;
   mainAgentOnly: boolean;
   /**

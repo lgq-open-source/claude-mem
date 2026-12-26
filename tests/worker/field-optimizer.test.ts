@@ -2,6 +2,7 @@ import { describe, it, expect, spyOn } from 'bun:test';
 import {
   optimizeField,
   optimizeObservationFields,
+  preTruncateToolField,
   buildFieldCompressionPrompt,
   fieldCompressionBudget,
   FIELD_OPTIMIZE_OUTPUT_SAFETY,
@@ -10,7 +11,7 @@ import {
 } from '../../src/services/worker/field-optimizer.js';
 import { CHARS_PER_TOKEN_ESTIMATE } from '../../src/services/context/types.js';
 import { logger } from '../../src/utils/logger.js';
-import { buildObservationPromptParts } from '../../src/sdk/prompts.js';
+import { buildObservationPromptParts, OBS_PROMPT_FIELD_MAX_CHARS } from '../../src/sdk/prompts.js';
 import {
   condenseInputMaxTokens,
   estimateCondenseTokens,
@@ -441,5 +442,50 @@ describe('the two field compressions run concurrently and both complete', () => 
     expect(maxInFlight).toBe(2);
     expect(out.toolInput).toContain('<condensed');
     expect(out.toolOutput).toContain('<condensed');
+  });
+});
+
+describe('pre-truncate tools skip the condense pass (local patch)', () => {
+  it('bounds an oversized Bash field to a marked head+tail without calling the model', async () => {
+    let calls = 0;
+    const compress: FieldCompressor = async () => { calls++; return ok('condensed'); };
+    const payloadValue = {
+      stdout: 'HEAD'.repeat(2_000) + 'x'.repeat(20_000) + 'TAIL'.repeat(1_000),
+    };
+
+    const out = await optimizeObservationFields(
+      { toolInput: { command: 'x' }, toolOutput: payloadValue },
+      compress,
+      { sessionDbId: 1, toolName: 'Bash' },
+      OBS_PROMPT_FIELD_MAX_CHARS,
+    );
+
+    expect(calls).toBe(0);
+    const text = String(out.toolOutput);
+    expect(text).toContain('<elided chars=');
+    expect(text).toContain('original_size_chars=');
+    expect(text.length).toBeLessThan(7_000);
+    expect(out.toolInput).toEqual({ command: 'x' });
+  });
+
+  it('keeps the condense pass for a tool outside the pre-truncate set', async () => {
+    let calls = 0;
+    const compress: FieldCompressor = async () => { calls++; return payload('condensed'); };
+    const payloadValue = { content: 'x'.repeat(20_000) };
+
+    const out = await optimizeObservationFields(
+      { toolInput: { file_path: '/tmp/x' }, toolOutput: payloadValue },
+      compress,
+      { sessionDbId: 1, toolName: 'Write' },
+      OBS_PROMPT_FIELD_MAX_CHARS,
+    );
+
+    expect(calls).toBe(1);
+    expect(String(out.toolOutput)).toContain('condensed');
+  });
+
+  it('preTruncateToolField leaves a field under the 6k budget untouched', () => {
+    const value = { body: 'x'.repeat(1_000) };
+    expect(preTruncateToolField(value)).toBe(value);
   });
 });

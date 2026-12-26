@@ -188,15 +188,32 @@ export function queryObservationsNewest(
   // Match the keyword reader: legacy concepts can be plain or JSON strings.
   // Normalize before json_each so malformed JSON cannot fail the whole query.
   const branchFilter = branchScopeSql('o.commit_sha', options.branchScope);
+  // Local patch (2026-11-25, retained on v17.20.8): admit observations with
+  // empty or unparseable concepts by type, so conceptless rows still reach
+  // SessionStart injection (CLAUDE_MEM_CONTEXT_INCLUDE_CONCEPTLESS).
+  const includeConceptless = config.includeConceptless !== false;
+  const conceptlessClause = includeConceptless
+    ? `
+        OR (
+          (
+            o.concepts IS NULL
+            OR (json_valid(o.concepts) AND json_array_length(o.concepts) = 0)
+          )
+          AND o.type IN (${typePlaceholders})
+        )`
+    : '';
   const filterSql = `(? IS NULL OR s.platform_source = ?)
       ${agentFilter}
       ${branchFilter ? `AND ${branchFilter.sql}` : ''}
       AND (${allManual} (
-        o.type IN (${typePlaceholders})
-        AND (${manualNote} EXISTS (
-          SELECT 1 FROM json_each(${CONCEPT_ARRAY_JSON_SQL})
-          WHERE type = 'text' AND value IN (${conceptPlaceholders})
-        ))
+        (
+          o.type IN (${typePlaceholders})
+          AND (${manualNote} EXISTS (
+            SELECT 1 FROM json_each(${CONCEPT_ARRAY_JSON_SQL})
+            WHERE type = 'text' AND value IN (${conceptPlaceholders})
+          ))
+        )
+        ${conceptlessClause}
       ))`;
   const filterParams = [
     options.platformSource ?? null,
@@ -204,6 +221,7 @@ export function queryObservationsNewest(
     ...(branchFilter?.params ?? []),
     ...typeArray,
     ...conceptArray,
+    ...(includeConceptless ? typeArray : []),
   ];
 
   // The house feed needs the same bounded windows. Force the global recency
@@ -425,15 +443,16 @@ export function prepareSummariesForTimeline(
 ): SummaryTimelineItem[] {
   const mostRecentSummaryId = allSummaries[0]?.id;
 
-  return displaySummaries.map((summary, i) => {
-    const olderSummary = i === 0 ? null : allSummaries[i + 1];
-    return {
-      ...summary,
-      displayEpoch: olderSummary ? olderSummary.created_at_epoch : summary.created_at_epoch,
-      displayTime: olderSummary ? olderSummary.created_at : summary.created_at,
-      shouldShowLink: summary.id !== mostRecentSummaryId
-    };
-  });
+  // Local patch (2026-12-26): every summary is shown at its own creation time.
+  // Upstream copied the next (older) summary's created_at into displayTime /
+  // displayEpoch, which mislabelled 9 of 10 timeline rows and grouped a newer
+  // summary under the previous day.
+  return displaySummaries.map(summary => ({
+    ...summary,
+    displayEpoch: summary.created_at_epoch,
+    displayTime: summary.created_at,
+    shouldShowLink: summary.id !== mostRecentSummaryId
+  }));
 }
 
 export function buildTimeline(

@@ -120,7 +120,7 @@ describe('timeline locale formatting', () => {
         };
       };
       console.log(JSON.stringify({ utc: render('UTC'), pacific: render('America/Los_Angeles') }));
-    `], { cwd: process.cwd(), env: { ...process.env, TZ: 'UTC' } });
+    `], { cwd: process.cwd(), env: { ...process.env, TZ: 'UTC', CLAUDE_MEM_DISPLAY_TZ: 'local' } });
     expect(result.exitCode).toBe(0);
     const { utc, pacific } = JSON.parse(new TextDecoder().decode(result.stdout));
     expect(utc.lines).toContain(utc.day);
@@ -139,7 +139,8 @@ describe('timeline locale formatting', () => {
       const lines = renderAgentTimeline(timeline, new Set(), config).join('\n');
       const entries = buildHumanTimelineEntries(timeline, new Set(), config, '/fixture');
       expect(lines).toContain('2026-11-13');
-      expect(lines).toContain('1:34 AM');
+      // Local patch: clocks are pinned to Asia/Shanghai, so 01:34Z renders 9:34 AM.
+      expect(lines).toContain('9:34 AM');
       expect(lines).toContain('Saved memory');
       expect(entries).toHaveLength(2);
       expect(entries.every(entry => entry.day === '2026-11-13')).toBe(true);

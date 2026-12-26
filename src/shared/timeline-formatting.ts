@@ -31,6 +31,31 @@ export function parseJsonArray(json: string | null): string[] {
   }
 }
 
+// Local patch (2026-12-26): the Claude Code hook process inherits TZ=UTC from
+// its parent while the worker daemon runs in the system zone, so the same
+// observation rendered +08 in the SessionStart timeline and UTC in
+// file-context. Pin every timeline clock to one display zone instead of
+// trusting the process zone. Default: Asia/Shanghai (this machine); set
+// CLAUDE_MEM_DISPLAY_TZ=local to use the process zone again, or any IANA zone
+// name to choose another.
+const DEFAULT_DISPLAY_TIME_ZONE = 'Asia/Shanghai';
+const SHANGHAI_FALLBACK_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+function displayTimeZone(): string | undefined {
+  const raw = process.env.CLAUDE_MEM_DISPLAY_TZ?.trim();
+  if (raw === 'local') return undefined;
+  return raw || DEFAULT_DISPLAY_TIME_ZONE;
+}
+
+function displayTimeZoneOption(): { timeZone?: string } {
+  const tz = displayTimeZone();
+  return tz ? { timeZone: tz } : {};
+}
+
+function displayZoneLabel(): string {
+  return displayTimeZone() === 'Asia/Shanghai' ? 'GMT+8' : 'UTC';
+}
+
 // Some runtimes (Bun/JavaScriptCore on Windows with an unresolvable system time
 // zone) throw `failed to initialize DateTimeFormat` from toLocale* calls. These
 // helpers run inside the session-start context build, so a throw there loses the
@@ -44,15 +69,22 @@ function guardInvalid(date: Date, build: (date: Date) => string): string {
 // matches only `H:MM AM/PM`, so a 24-hour fallback would drop the row's time and
 // leave it at the day header's midnight. Uses UTC because the local zone is the
 // thing that failed.
+function fallbackDate(date: Date): Date {
+  return displayTimeZone() === 'Asia/Shanghai'
+    ? new Date(date.getTime() + SHANGHAI_FALLBACK_OFFSET_MS)
+    : date;
+}
+
 function isoClock(date: Date): string {
-  const hours = date.getUTCHours();
+  const d = fallbackDate(date);
+  const hours = d.getUTCHours();
   const period = hours < 12 ? 'AM' : 'PM';
-  const minutes = date.getUTCMinutes().toString().padStart(2, '0');
+  const minutes = d.getUTCMinutes().toString().padStart(2, '0');
   return `${hours % 12 || 12}:${minutes} ${period}`;
 }
 
 function isoDay(date: Date): string {
-  return date.toISOString().slice(0, 10);
+  return fallbackDate(date).toISOString().slice(0, 10);
 }
 
 function safeFormat(format: () => string, fallback: () => string): string {
@@ -81,12 +113,13 @@ const DATE_OPTIONS: Intl.DateTimeFormatOptions = {
  * a later render must observe the current system time zone.
  */
 export function createTimelineDateFormatters(locale = 'en-US') {
+  const zone = displayTimeZoneOption();
   const cached = (options: Intl.DateTimeFormatOptions, fallback: (date: Date) => string) => {
     let formatter: Intl.DateTimeFormat | undefined;
     return (dateInput: string | number): string => {
       const date = new Date(dateInput);
       return guardInvalid(date, d => safeFormat(
-        () => (formatter ??= new Intl.DateTimeFormat(locale, options)).format(d),
+        () => (formatter ??= new Intl.DateTimeFormat(locale, { ...options, ...zone })).format(d),
         () => fallback(d),
       ));
     };
@@ -102,7 +135,7 @@ export function createTimelineDateFormatters(locale = 'en-US') {
 export function formatDateTime(dateInput: string | number): string {
   const date = new Date(dateInput);
   return safeFormat(
-    () => date.toLocaleString('en-US', DATE_TIME_OPTIONS),
+    () => date.toLocaleString('en-US', { ...DATE_TIME_OPTIONS, ...displayTimeZoneOption() }),
     () => guardInvalid(date, d => `${isoDay(d)} ${isoClock(d)}`)
   );
 }
@@ -110,7 +143,7 @@ export function formatDateTime(dateInput: string | number): string {
 export function formatTime(dateInput: string | number): string {
   const date = new Date(dateInput);
   return safeFormat(
-    () => date.toLocaleString('en-US', TIME_OPTIONS),
+    () => date.toLocaleString('en-US', { ...TIME_OPTIONS, ...displayTimeZoneOption() }),
     () => guardInvalid(date, isoClock)
   );
 }
@@ -127,7 +160,7 @@ export function compactTime(time: string): string {
 export function formatDate(dateInput: string | number): string {
   const date = new Date(dateInput);
   return safeFormat(
-    () => date.toLocaleString('en-US', DATE_OPTIONS),
+    () => date.toLocaleString('en-US', { ...DATE_OPTIONS, ...displayTimeZoneOption() }),
     () => guardInvalid(date, isoDay)
   );
 }
@@ -147,18 +180,20 @@ export function formatSystemLocaleDateTime(dateInput: string | number): string {
 }
 
 export function formatHeaderDateTime(now: Date = new Date()): string {
+  const zone = displayTimeZoneOption();
   return safeFormat(
     () => {
-      const date = now.toLocaleDateString('en-CA');
+      const date = now.toLocaleDateString('en-CA', zone);
       const time = now.toLocaleTimeString('en-US', {
         hour: 'numeric',
         minute: '2-digit',
-        hour12: true
+        hour12: true,
+        ...zone
       }).toLowerCase().replace(/\s+/g, '');
-      const tz = now.toLocaleTimeString('en-US', { timeZoneName: 'short' }).split(' ').pop();
+      const tz = now.toLocaleTimeString('en-US', { timeZoneName: 'short', ...zone }).split(' ').pop();
       return `${date} ${time} ${tz}`;
     },
-    () => guardInvalid(now, d => `${isoDay(d)} ${isoClock(d)} UTC`)
+    () => guardInvalid(now, d => `${isoDay(d)} ${isoClock(d)} ${displayZoneLabel()}`)
   );
 }
 
